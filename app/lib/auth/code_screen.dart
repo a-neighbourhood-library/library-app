@@ -36,9 +36,12 @@ class _CodeScreenState extends ConsumerState<CodeScreen> {
   int get _secondsLeft {
     final sentAt = ref.read(pendingCodeProvider)?.sentAt;
     if (sentAt == null) return 0;
-    final left = resendDelay - DateTime.now().difference(sentAt);
+    final left = resendDelay - ref.read(clockProvider)().difference(sentAt);
     return left.isNegative ? 0 : (left.inMilliseconds / 1000).ceil();
   }
+
+  int get _attemptsLeft =>
+      maxCodeAttempts - (ref.read(pendingCodeProvider)?.failedAttempts ?? 0);
 
   @override
   void initState() {
@@ -65,7 +68,7 @@ class _CodeScreenState extends ConsumerState<CodeScreen> {
   }
 
   Future<void> _verify() async {
-    if (_busy || !_isComplete) return;
+    if (_busy || !_isComplete || _attemptsLeft <= 0) return;
     setState(() {
       _verifying = true;
       _failure = null;
@@ -73,9 +76,7 @@ class _CodeScreenState extends ConsumerState<CodeScreen> {
     // Read before waiting: a successful sign-in closes this screen.
     final pendingCode = ref.read(pendingCodeProvider.notifier);
     try {
-      await ref
-          .read(authRepositoryProvider)
-          .verifyCode(email: _email, code: _controller.text);
+      await pendingCode.verify(_controller.text);
       if (mounted) {
         setState(() {
           _verifying = false;
@@ -92,11 +93,18 @@ class _CodeScreenState extends ConsumerState<CodeScreen> {
         _verifying = false;
         _failure = error;
         // Keep the code after a network error, so that it can be retried.
-        if (error == AuthFailure.invalidCode) _controller.clear();
+        if (_isCodeRejected(error)) _controller.clear();
       });
       _focusNode.requestFocus();
     }
   }
+
+  static bool _isCodeRejected(AuthFailure? failure) => switch (failure) {
+    AuthFailure.invalidCode ||
+    AuthFailure.expiredCode ||
+    AuthFailure.attemptsExhausted => true,
+    _ => false,
+  };
 
   Future<void> _resend() async {
     if (_busy || _secondsLeft > 0) return;
@@ -124,7 +132,7 @@ class _CodeScreenState extends ConsumerState<CodeScreen> {
 
   Future<void> _paste() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
-    if (!mounted || _busy) return;
+    if (!mounted || _busy || _attemptsLeft <= 0) return;
     final digits = (data?.text ?? '').replaceAll(RegExp(r'\D'), '');
     if (digits.length != CodeField.length) {
       _showMessage('У буфері обміну немає коду з 6 цифр');
@@ -142,7 +150,11 @@ class _CodeScreenState extends ConsumerState<CodeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final failure = _failure;
+    final attemptsLeft = _attemptsLeft;
+    final locked = attemptsLeft <= 0;
+    // Also when the user left this screen and came back to a locked code.
+    final failure =
+        _failure ?? (locked ? AuthFailure.attemptsExhausted : null);
     final secondsLeft = _secondsLeft;
     final countdown = '${secondsLeft ~/ 60}:'
         '${(secondsLeft % 60).toString().padLeft(2, '0')}';
@@ -155,7 +167,7 @@ class _CodeScreenState extends ConsumerState<CodeScreen> {
       bottom: PrimaryButton(
         label: 'Продовжити',
         busy: _verifying,
-        onPressed: _isComplete && !_busy ? _verify : null,
+        onPressed: _isComplete && !_busy && !locked ? _verify : null,
       ),
       children: [
         const PageTitle('Код підтвердження'),
@@ -213,15 +225,22 @@ class _CodeScreenState extends ConsumerState<CodeScreen> {
         CodeField(
           controller: _controller,
           focusNode: _focusNode,
-          hasError: failure == AuthFailure.invalidCode,
+          hasError: _isCodeRejected(failure),
           confirmed: _confirmed,
-          readOnly: _busy,
+          readOnly: _busy || locked,
           onChanged: _onChanged,
         ),
+        if (!_confirmed) ...[
+          const SizedBox(height: 8),
+          Text(
+            'Залишилось спроб: $attemptsLeft',
+            style: text.bodyMedium?.copyWith(color: AppColors.muted),
+          ),
+        ],
         const SizedBox(height: 24),
         Center(
           child: OutlinedButton(
-            onPressed: _busy ? null : _paste,
+            onPressed: _busy || locked ? null : _paste,
             style: OutlinedButton.styleFrom(
               minimumSize: const Size(0, 48),
               foregroundColor: AppColors.ink,

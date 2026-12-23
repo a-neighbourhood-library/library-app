@@ -2,8 +2,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
 import 'account_screen.dart';
+import 'home_screen.dart';
 
-/// Holds the bottom menu. Only the account tab is ready so far.
+/// Holds the bottom menu and opens on the home tab, "Мої терміни".
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
 
@@ -12,10 +13,14 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> {
+  static const _homeTab = 0;
   static const _notificationsTab = 2;
   static const _accountTab = 3;
 
-  int _tab = _accountTab;
+  int _tab = _homeTab;
+
+  /// The home tab sent the user to the library card in the account tab.
+  bool _openLibraryCard = false;
 
   @override
   Widget build(BuildContext context) {
@@ -24,11 +29,19 @@ class _MainScreenState extends State<MainScreen> {
       child: Scaffold(
         backgroundColor: AppColors.blush,
         body: SafeArea(
+          // The coloured header of the home tab goes under the status bar.
+          top: _tab != _homeTab,
           child: switch (_tab) {
-            0 => const _ComingSoon('Головна'),
+            _homeTab => HomeScreen(
+              onLinkLibraryCard: () => setState(() {
+                _tab = _accountTab;
+                _openLibraryCard = true;
+              }),
+            ),
             1 => const _ComingSoon('Розділи'),
             _notificationsTab => const _ComingSoon('Сповіщення'),
             _ => AccountScreen(
+              initiallyExpanded: _openLibraryCard,
               onOpenNotifications: () =>
                   setState(() => _tab = _notificationsTab),
             ),
@@ -56,7 +69,10 @@ class _MainScreenState extends State<MainScreen> {
             ),
             child: NavigationBar(
               selectedIndex: _tab,
-              onDestinationSelected: (tab) => setState(() => _tab = tab),
+              onDestinationSelected: (tab) => setState(() {
+                _tab = tab;
+                _openLibraryCard = false;
+              }),
               destinations: const [
                 NavigationDestination(
                   icon: Icon(Icons.home_outlined),

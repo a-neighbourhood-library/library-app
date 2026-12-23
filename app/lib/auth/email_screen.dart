@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +9,21 @@ import '../widgets/common.dart';
 import 'auth_providers.dart';
 import 'auth_repository.dart';
 
+final _emailPattern = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$');
+
+/// What is wrong with [email], or null if a code can be sent to it.
+/// The lengths are the limits of the email standard (RFC 5321).
+String? emailProblem(String email) {
+  if (!_emailPattern.hasMatch(email)) {
+    return 'Некоректний формат email. Приклад: name@gmail.com';
+  }
+  if (email.length > 254) return 'Email задовгий. Максимум 254 символи.';
+  if (email.indexOf('@') > 64) {
+    return 'Частина email до @ задовга. Максимум 64 символи.';
+  }
+  return null;
+}
+
 /// First screen: creates an account or, after "Увійти", signs in to one.
 class EmailScreen extends ConsumerStatefulWidget {
   const EmailScreen({super.key});
@@ -19,10 +33,9 @@ class EmailScreen extends ConsumerStatefulWidget {
 }
 
 class _EmailScreenState extends ConsumerState<EmailScreen> {
-  static final _emailPattern = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$');
-
   final _controller = TextEditingController();
   AuthFailure? _failure;
+  String? _emailProblem;
   bool _busy = false;
 
   /// The user said that they already have an account.
@@ -33,7 +46,6 @@ class _EmailScreenState extends ConsumerState<EmailScreen> {
   bool _checking = false;
 
   String get _email => _controller.text.trim().toLowerCase();
-  bool get _isValid => _emailPattern.hasMatch(_email);
 
   @override
   void initState() {
@@ -78,7 +90,13 @@ class _EmailScreenState extends ConsumerState<EmailScreen> {
   }
 
   Future<void> _submit() async {
-    if (_busy || !_isValid) return;
+    if (_busy || _email.isEmpty) return;
+    final problem = emailProblem(_email);
+    setState(() {
+      _emailProblem = problem;
+      if (problem != null) _failure = null;
+    });
+    if (problem != null) return;
     final sent = await _run(
       () => ref
           .read(pendingCodeProvider.notifier)
@@ -142,8 +160,15 @@ class _EmailScreenState extends ConsumerState<EmailScreen> {
           textInputAction: TextInputAction.done,
           autocorrect: false,
           autofillHints: const [AutofillHints.email],
-          decoration: const InputDecoration(hintText: 'Email'),
-          onChanged: (_) => setState(() => _failure = null),
+          decoration: InputDecoration(
+            hintText: 'Email',
+            errorText: _emailProblem,
+            errorMaxLines: 3,
+          ),
+          onChanged: (_) => setState(() {
+            _failure = null;
+            _emailProblem = null;
+          }),
           onSubmitted: (_) => _submit(),
         ),
         const SizedBox(height: 16),
@@ -152,7 +177,7 @@ class _EmailScreenState extends ConsumerState<EmailScreen> {
               ? 'Повторити спробу'
               : 'Отримати код',
           busy: _busy,
-          onPressed: _isValid ? _submit : null,
+          onPressed: _email.isNotEmpty ? _submit : null,
         ),
         const SizedBox(height: 12),
         OutlinedButton.icon(

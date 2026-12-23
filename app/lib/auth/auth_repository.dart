@@ -14,8 +14,11 @@ typedef AppUser = ({
 /// Everything that can go wrong while signing in, with the text to show.
 enum AuthFailure implements Exception {
   network('Немає з’єднання з інтернетом. Перевірте мережу та спробуйте ще раз.'),
-  // Supabase reports a wrong and an expired code with the same error.
-  invalidCode('Код невірний або застарів. Перевірте лист або надішліть новий код.'),
+  // Supabase reports a wrong and an expired code with the same error, so the
+  // app tells them apart by the time when the code was sent.
+  invalidCode('Неправильний код. Перевірте лист і спробуйте ще раз.'),
+  expiredCode('Термін дії коду закінчився. Надішліть новий код.'),
+  attemptsExhausted('Ви використали всі спроби. Надішліть новий код.'),
   tooManyRequests('Забагато спроб. Зачекайте трохи та спробуйте ще раз.'),
   invalidEmail('Не вдалося надіслати код на цю адресу. Перевірте, чи правильна пошта.'),
   accountNotFound('Акаунта з такою поштою немає. Перевірте адресу або створіть акаунт.'),

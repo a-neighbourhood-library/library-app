@@ -4,10 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:library_app/auth/auth_providers.dart';
 import 'package:library_app/auth/auth_repository.dart';
+import 'package:library_app/auth/email_screen.dart';
 import 'package:library_app/auth/test_auth_repository.dart';
 import 'package:library_app/connection.dart';
 import 'package:library_app/main.dart';
 import 'package:library_app/router.dart';
+import 'package:library_app/terms/terms.dart';
 import 'package:library_app/widgets/common.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -84,6 +86,8 @@ Future<void> pumpApp(
   WidgetTester tester,
   FakeAuthRepository repository, {
   Future<bool> Function()? isOnline,
+  DateTime Function()? now,
+  List<Term> terms = const [],
 }) async {
   tester.view.physicalSize = const Size(1170, 2532);
   tester.view.devicePixelRatio = 3;
@@ -95,6 +99,8 @@ Future<void> pumpApp(
         connectionCheckProvider.overrideWithValue(
           isOnline ?? () async => true,
         ),
+        clockProvider.overrideWithValue(now ?? DateTime.now),
+        initialTermsProvider.overrideWithValue(terms),
       ],
       child: const MyApp(),
     ),
@@ -116,6 +122,11 @@ Future<void> confirmCode(WidgetTester tester) async {
   await tester.pump();
   expect(find.text('Код підтверджено'), findsOneWidget);
   await tester.pump(const Duration(seconds: 1));
+  await tester.pumpAndSettle();
+}
+
+Future<void> openAccount(WidgetTester tester) async {
+  await tester.tap(find.text('Кабінет'));
   await tester.pumpAndSettle();
 }
 
@@ -151,8 +162,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Вітаємо! Акаунт успішно створено'), findsOneWidget);
 
-    await tester.tap(find.text('Перейти до особистого кабінету'));
+    await tester.tap(find.text('Перейти до моїх термінів'));
     await tester.pumpAndSettle();
+    expect(find.text('Мої терміни'), findsOneWidget);
+
+    await openAccount(tester);
     expect(find.text('Привіт, Кристина!'), findsOneWidget);
 
     await tester.tap(find.text('Вийти'));
@@ -162,11 +176,11 @@ void main() {
     expect(find.text(welcome), findsOneWidget);
   });
 
-  testWidgets('returning user goes straight to the account', (tester) async {
+  testWidgets('returning user goes straight to the terms', (tester) async {
     await pumpApp(tester, FakeAuthRepository(onboarded: true));
     await requestCode(tester);
     await confirmCode(tester);
-    expect(find.text('Особистий кабінет'), findsOneWidget);
+    expect(find.text('Мої терміни'), findsOneWidget);
   });
 
   testWidgets('name step can be skipped', (tester) async {
@@ -229,6 +243,7 @@ void main() {
     final repository = FakeAuthRepository()
       ..currentUser = signedInUser;
     await pumpApp(tester, repository);
+    await openAccount(tester);
     await tester.tap(find.text('Особисті дані'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Ольга');
@@ -241,6 +256,7 @@ void main() {
   testWidgets('full account: library card', (tester) async {
     final repository = FakeAuthRepository()..currentUser = signedInUser;
     await pumpApp(tester, repository);
+    await openAccount(tester);
     await tester.tap(find.text('Розгорнути список'));
     await tester.pumpAndSettle();
 
@@ -249,6 +265,63 @@ void main() {
     await tester.tap(find.text('Прив’язати читацький квиток'));
     await tester.pumpAndSettle();
     expect(find.text('№ 12345'), findsOneWidget);
+  });
+
+  testWidgets('terms: empty state leads to the library card', (tester) async {
+    final repository = FakeAuthRepository()..currentUser = signedInUser;
+    await pumpApp(tester, repository);
+    expect(find.text('Поки що немає термінів'), findsOneWidget);
+
+    await tester.tap(find.text('Прив’язати читацький квиток'));
+    await tester.pumpAndSettle();
+    expect(find.text('Читацький квиток'), findsOneWidget);
+  });
+
+  testWidgets('terms: statuses, filters and reminders', (tester) async {
+    final repository = FakeAuthRepository()..currentUser = signedInUser;
+    await pumpApp(
+      tester,
+      repository,
+      now: () => DateTime(2026, 12, 23, 21),
+      terms: [
+        (
+          id: '1',
+          kind: TermKind.book,
+          title: 'Кобзар',
+          date: DateTime(2026, 12, 20),
+          remind: false,
+        ),
+        (
+          id: '2',
+          kind: TermKind.medicine,
+          title: 'Парацетамол',
+          date: DateTime(2027, 1, 6),
+          remind: false,
+        ),
+      ],
+    );
+    expect(find.text('Прострочено'), findsOneWidget);
+    expect(find.text('Повернути до 20.12.2026'), findsOneWidget);
+    expect(find.text('Залишилося 14 днів'), findsOneWidget);
+
+    await tester.tap(find.text('Ліки'));
+    await tester.pumpAndSettle();
+    expect(find.text('Кобзар'), findsNothing);
+    expect(find.text('Парацетамол'), findsOneWidget);
+
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+  });
+
+  test('days left in Ukrainian', () {
+    expect(daysLeftText(-1), 'Прострочено');
+    expect(daysLeftText(0), 'Останній день');
+    expect(daysLeftText(1), 'Залишився 1 день');
+    expect(daysLeftText(3), 'Залишилося 3 дні');
+    expect(daysLeftText(12), 'Залишилося 12 днів');
+    expect(daysLeftText(21), 'Залишився 21 день');
+    expect(daysLeft(DateTime(2027, 1, 6), DateTime(2026, 12, 23, 23)), 14);
   });
 
   testWidgets('opening the app offline', (tester) async {
@@ -275,6 +348,87 @@ void main() {
     await tester.tap(find.text('Повторити'));
     await tester.pumpAndSettle();
     expect(find.text('Вітаємо! Акаунт успішно створено'), findsOneWidget);
+  });
+
+  testWidgets('five wrong codes lock the code until a new one is sent', (
+    tester,
+  ) async {
+    var now = DateTime(2026, 12, 23, 12);
+    final repository = FakeAuthRepository(onboarded: true);
+    await pumpApp(tester, repository, now: () => now);
+    await requestCode(tester);
+    expect(find.text('Залишилось спроб: 5'), findsOneWidget);
+
+    for (var left = 4; left >= 0; left--) {
+      await tester.enterText(find.byType(TextField), '000000');
+      await tester.pumpAndSettle();
+      expect(find.text('Залишилось спроб: $left'), findsOneWidget);
+    }
+    expect(find.text(AuthFailure.attemptsExhausted.message), findsOneWidget);
+
+    // Going back does not give new attempts.
+    await tester.tap(find.text('Змінити'));
+    await tester.pumpAndSettle();
+    await requestCode(tester);
+    expect(find.text(AuthFailure.attemptsExhausted.message), findsOneWidget);
+    expect(repository.codesSent, 1);
+
+    now = now.add(const Duration(seconds: 61));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.ensureVisible(find.text('Надіслати новий код'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Надіслати новий код'));
+    await tester.pumpAndSettle();
+    expect(repository.codesSent, 2);
+    expect(find.text('Залишилось спроб: 5'), findsOneWidget);
+
+    await confirmCode(tester);
+    expect(find.text('Мої терміни'), findsOneWidget);
+  });
+
+  testWidgets('the right code is refused after ten minutes', (tester) async {
+    var now = DateTime(2026, 12, 23, 12);
+    final repository = FakeAuthRepository();
+    await pumpApp(tester, repository, now: () => now);
+    await requestCode(tester);
+
+    now = now.add(codeLifetime);
+    await tester.enterText(find.byType(TextField), '123456');
+    await tester.pumpAndSettle();
+    expect(find.text(AuthFailure.expiredCode.message), findsOneWidget);
+    expect(find.text('Залишилось спроб: 5'), findsOneWidget);
+    expect(repository.currentUser, isNull);
+  });
+
+  testWidgets('a malformed email shows an error and sends nothing', (
+    tester,
+  ) async {
+    final repository = FakeAuthRepository();
+    await pumpApp(tester, repository);
+    await tester.enterText(find.byType(TextField), 'kristina@gmail');
+    await tester.pump();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Некоректний формат email'), findsOneWidget);
+    expect(repository.codesSent, 0);
+
+    await requestCode(tester);
+    expect(find.text('Код підтвердження'), findsOneWidget);
+  });
+
+  test('email length limits', () {
+    // The same addresses as in TC-AUTH-006.
+    String address(int length, {int local = 64}) {
+      final start = '${'a' * local}@${'b' * 63}.${'c' * 63}.';
+      const end = '.invalid';
+      return '$start${'d' * (length - start.length - end.length)}$end';
+    }
+
+    expect(address(254).length, 254);
+    expect(emailProblem(address(253)), isNull);
+    expect(emailProblem(address(254)), isNull);
+    expect(emailProblem(address(255)), contains('254'));
+    expect(emailProblem(address(250, local: 65)), contains('64'));
   });
 
   test('test login accepts only the built-in code', () async {

@@ -16,6 +16,8 @@ abstract final class Routes {
   static const code = '/login/code';
   static const name = '/name';
   static const success = '/success';
+
+  /// The main screen with the bottom menu; it opens on "Мої терміни".
   static const account = '/account';
   static const personalData = '/account/personal-data';
 }

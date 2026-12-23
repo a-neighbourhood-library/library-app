@@ -30,7 +30,7 @@ class SuccessScreen extends StatelessWidget {
         ),
         const SizedBox(height: 64),
         PrimaryButton(
-          label: 'Перейти до особистого кабінету',
+          label: 'Перейти до моїх термінів',
           onPressed: () => context.go(Routes.account),
         ),
       ],

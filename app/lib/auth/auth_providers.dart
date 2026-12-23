@@ -33,8 +33,20 @@ class CurrentUser extends Notifier<AppUser?> {
 /// the same 60 seconds by default.
 const resendDelay = Duration(seconds: 60);
 
-/// The email that a code was sent to, and when.
-typedef PendingCode = ({String email, DateTime sentAt});
+/// How long a code can be used. Keep it equal to "Email OTP expiration" in
+/// Supabase, which is what really makes a code stop working.
+const codeLifetime = Duration(minutes: 10);
+
+/// Wrong entries allowed for one code. Supabase has no such limit, so this one
+/// protects only the app, not direct requests to the API.
+const maxCodeAttempts = 5;
+
+/// The current time; replaced in tests.
+final clockProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
+/// The email that a code was sent to, when, and how many times a wrong code
+/// was entered since then.
+typedef PendingCode = ({String email, DateTime sentAt, int failedAttempts});
 
 final pendingCodeProvider = NotifierProvider<PendingCodeNotifier, PendingCode?>(
   PendingCodeNotifier.new,
@@ -50,13 +62,50 @@ class PendingCodeNotifier extends Notifier<PendingCode?> {
     final last = state;
     if (last != null &&
         last.email == email &&
-        DateTime.now().difference(last.sentAt) < resendDelay) {
+        ref.read(clockProvider)().difference(last.sentAt) < resendDelay) {
       return;
     }
     await ref
         .read(authRepositoryProvider)
         .sendCode(email, createAccount: createAccount);
-    state = (email: email, sentAt: DateTime.now());
+    state = (
+      email: email,
+      sentAt: ref.read(clockProvider)(),
+      failedAttempts: 0,
+    );
+  }
+
+  /// Signs in with [code]. Throws [AuthFailure]; only a wrong code uses up an
+  /// attempt, a network error does not.
+  Future<void> verify(String code) async {
+    final pending = state;
+    if (pending == null) throw AuthFailure.expiredCode;
+    if (pending.failedAttempts >= maxCodeAttempts) {
+      throw AuthFailure.attemptsExhausted;
+    }
+    final age = ref.read(clockProvider)().difference(pending.sentAt);
+    if (age >= codeLifetime) throw AuthFailure.expiredCode;
+
+    try {
+      await ref
+          .read(authRepositoryProvider)
+          .verifyCode(email: pending.email, code: code);
+    } on AuthFailure catch (error) {
+      if (error != AuthFailure.invalidCode) rethrow;
+      final failedAttempts = pending.failedAttempts + 1;
+      // Another code may have been requested in the meantime.
+      if (state == pending) {
+        state = (
+          email: pending.email,
+          sentAt: pending.sentAt,
+          failedAttempts: failedAttempts,
+        );
+      }
+      if (failedAttempts >= maxCodeAttempts) {
+        throw AuthFailure.attemptsExhausted;
+      }
+      rethrow;
+    }
   }
 
   void clear() => state = null;

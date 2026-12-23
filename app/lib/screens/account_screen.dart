@@ -12,16 +12,23 @@ import 'library_card.dart';
 /// The account tab: short at first, "Розгорнути список" opens the full one
 /// with the library card and the whole menu.
 class AccountScreen extends ConsumerStatefulWidget {
-  const AccountScreen({super.key, required this.onOpenNotifications});
+  const AccountScreen({
+    super.key,
+    required this.onOpenNotifications,
+    this.initiallyExpanded = false,
+  });
 
   final VoidCallback onOpenNotifications;
+
+  /// Opens the full version, where the library card is.
+  final bool initiallyExpanded;
 
   @override
   ConsumerState<AccountScreen> createState() => _AccountScreenState();
 }
 
 class _AccountScreenState extends ConsumerState<AccountScreen> {
-  bool _expanded = false;
+  late bool _expanded = widget.initiallyExpanded;
 
   Future<void> _confirmSignOut() async {
     final repository = ref.read(authRepositoryProvider);

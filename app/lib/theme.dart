@@ -13,6 +13,8 @@ abstract final class AppColors {
   static const error = Color(0xFFC62828);
   static const networkBanner = Color(0xFFEE6B67);
   static const errorSurface = Color(0xFFFDECEA);
+  static const header = Color(0xFFDDF6F5);
+  static const warning = Color(0xFFFBE05A);
   static const outline = Color(0xFF7A7F78);
 }
 
