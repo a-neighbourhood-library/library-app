@@ -19,7 +19,8 @@ class FormPage extends StatelessWidget {
   /// Shows the "no internet" strip at the top.
   final bool offline;
 
-  /// Stays at the bottom of the screen, above the keyboard.
+  /// Stays at the bottom of the screen. While the keyboard is open it moves to
+  /// the end of the scrolled content, to leave more room for the fields.
   final Widget? bottom;
   final List<Widget> children;
 
@@ -27,6 +28,7 @@ class FormPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final title = this.title;
     final bottom = this.bottom;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
 
     return Scaffold(
       appBar: showBack
@@ -46,11 +48,17 @@ class FormPage extends StatelessWidget {
                     padding: const EdgeInsets.all(24),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: children,
+                      children: [
+                        ...children,
+                        if (bottom != null && keyboardOpen) ...[
+                          const SizedBox(height: 24),
+                          bottom,
+                        ],
+                      ],
                     ),
                   ),
                 ),
-                if (bottom != null)
+                if (bottom != null && !keyboardOpen)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
                     child: bottom,
@@ -251,6 +259,56 @@ class SectionCard extends StatelessWidget {
         side: const BorderSide(color: AppColors.cardBorder),
       ),
       child: Column(children: children),
+    );
+  }
+}
+
+/// Whether the system text size is so large that rows should become columns.
+bool hasLargeText(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(16) > 16 * 1.3;
+
+/// An email or a number on one line. Shrinks a little when it does not fit;
+/// when that is not enough, breaks after a punctuation mark and not before the
+/// last letter.
+class FitText extends StatelessWidget {
+  const FitText(this.text, {super.key, this.style, this.textAlign});
+
+  static const _minScale = 0.7;
+  static final _breakAfter = RegExp('[@._-]');
+
+  final String text;
+  final TextStyle? style;
+  final TextAlign? textAlign;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final painter = TextPainter(
+          text: TextSpan(
+            text: text,
+            style: DefaultTextStyle.of(context).style.merge(style),
+          ),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        final width = painter.width;
+        painter.dispose();
+
+        if (width * _minScale > constraints.maxWidth) {
+          return Text(
+            // A zero-width space allows a line break.
+            text.replaceAllMapped(_breakAfter, (match) => '${match[0]}\u200B'),
+            semanticsLabel: text,
+            style: style,
+            textAlign: textAlign,
+          );
+        }
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(text, style: style, softWrap: false),
+        );
+      },
     );
   }
 }

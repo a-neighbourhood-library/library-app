@@ -56,6 +56,8 @@ class CodeField extends StatelessWidget {
                 readOnly: readOnly,
                 showCursor: false,
                 enableInteractiveSelection: false,
+                // Keeps the attempts left, shown below, above the keyboard.
+                scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 72),
                 keyboardType: TextInputType.number,
                 autofillHints: const [AutofillHints.oneTimeCode],
                 inputFormatters: [
