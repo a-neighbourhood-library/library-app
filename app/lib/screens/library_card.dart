@@ -141,7 +141,10 @@ class _LibraryCardState extends ConsumerState<LibraryCard> {
 
   List<Widget> _buildLinked(TextTheme text, String number) {
     return [
-      Text('№ $number', style: text.titleLarge),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: FitText('№ $number', style: text.titleLarge),
+      ),
       const SizedBox(height: 4),
       Text(
         '✓ Прив’язаний',

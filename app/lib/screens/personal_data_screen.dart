@@ -22,7 +22,8 @@ class _PersonalDataScreenState extends ConsumerState<PersonalDataScreen> {
   bool _busy = false;
 
   String get _name => _controller.text.trim();
-  bool get _canSave => _name.isNotEmpty && _name != _user?.name;
+  bool get _hasChanges => _name != (_user?.name ?? '');
+  bool get _canSave => _name.isNotEmpty && _hasChanges;
 
   @override
   void dispose() {
@@ -50,42 +51,74 @@ class _PersonalDataScreenState extends ConsumerState<PersonalDataScreen> {
     if (failure == null) context.go(Routes.account);
   }
 
+  /// Asks before leaving with a changed name that was not saved.
+  Future<void> _confirmLeave() async {
+    if (_busy) return;
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Вийти без збереження?'),
+        content: const Text('Ви змінили ім’я, але не зберегли його.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Залишитися'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Не зберігати'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && (leave ?? false)) context.go(Routes.account);
+  }
+
   @override
   Widget build(BuildContext context) {
     final failure = _failure;
     final text = Theme.of(context).textTheme;
 
-    return FormPage(
-      offline: failure == AuthFailure.network,
-      title: 'Особисті дані',
-      showBack: true,
-      bottom: PrimaryButton(
-        label: 'Зберегти',
-        busy: _busy,
-        onPressed: _canSave ? _save : null,
-      ),
-      children: [
-        if (failure != null && failure != AuthFailure.network) ...[
-          ErrorBanner(failure.message),
-          const SizedBox(height: 16),
-        ],
-        TextField(
-          controller: _controller,
-          readOnly: _busy,
-          maxLength: 40,
-          textCapitalization: TextCapitalization.words,
-          decoration: const InputDecoration(
-            labelText: 'Ім’я',
-            counterText: '',
-          ),
-          onChanged: (_) => setState(() => _failure = null),
-          onSubmitted: (_) => _save(),
+    return PopScope(
+      canPop: !_hasChanges,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmLeave();
+      },
+      child: FormPage(
+        offline: failure == AuthFailure.network,
+        title: 'Особисті дані',
+        showBack: true,
+        bottom: PrimaryButton(
+          label: 'Зберегти',
+          busy: _busy,
+          onPressed: _canSave ? _save : null,
         ),
-        const SizedBox(height: 24),
-        Text('Email', style: text.bodyMedium),
-        const SizedBox(height: 4),
-        Text(_user?.email ?? '', style: text.bodyLarge),
-      ],
+        children: [
+          if (failure != null && failure != AuthFailure.network) ...[
+            ErrorBanner(failure.message),
+            const SizedBox(height: 16),
+          ],
+          TextField(
+            controller: _controller,
+            readOnly: _busy,
+            maxLength: 40,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Ім’я',
+              counterText: '',
+            ),
+            onChanged: (_) => setState(() => _failure = null),
+            onSubmitted: (_) => _save(),
+          ),
+          const SizedBox(height: 24),
+          Text('Email', style: text.bodyMedium),
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FitText(_user?.email ?? '', style: text.bodyLarge),
+          ),
+        ],
+      ),
     );
   }
 }

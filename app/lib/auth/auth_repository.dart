@@ -17,8 +17,16 @@ enum AuthFailure implements Exception {
   // Supabase reports a wrong and an expired code with the same error, so the
   // app tells them apart by the time when the code was sent.
   invalidCode('Неправильний код. Перевірте лист і спробуйте ще раз.'),
+  // After a new code was sent the server does not say whether the entered code
+  // is wrong or is the previous one, so the text covers both.
+  wrongOrReplacedCode(
+    'Код неправильний або вже недійсний. Введіть код з останнього листа.',
+  ),
   expiredCode('Термін дії коду закінчився. Надішліть новий код.'),
   attemptsExhausted('Ви використали всі спроби. Надішліть новий код.'),
+  codeLimitReached(
+    'Ви вичерпали ліміт запитів коду. Спробуйте ще раз через 30 хвилин.',
+  ),
   tooManyRequests('Забагато спроб. Зачекайте трохи та спробуйте ще раз.'),
   invalidEmail('Не вдалося надіслати код на цю адресу. Перевірте, чи правильна пошта.'),
   accountNotFound('Акаунта з такою поштою немає. Перевірте адресу або створіть акаунт.'),
@@ -77,7 +85,8 @@ abstract interface class AuthRepository {
 class SupabaseAuthRepository implements AuthRepository {
   SupabaseAuthRepository(this._auth);
 
-  static const _timeout = Duration(seconds: 20);
+  /// Required by FR-AUTH-029.
+  static const _timeout = Duration(seconds: 15);
 
   final GoTrueClient _auth;
 

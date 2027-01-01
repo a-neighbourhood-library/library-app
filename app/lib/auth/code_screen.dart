@@ -101,6 +101,7 @@ class _CodeScreenState extends ConsumerState<CodeScreen> {
 
   static bool _isCodeRejected(AuthFailure? failure) => switch (failure) {
     AuthFailure.invalidCode ||
+    AuthFailure.wrongOrReplacedCode ||
     AuthFailure.expiredCode ||
     AuthFailure.attemptsExhausted => true,
     _ => false,
@@ -177,7 +178,7 @@ class _CodeScreenState extends ConsumerState<CodeScreen> {
           textAlign: TextAlign.center,
           style: text.bodyLarge,
         ),
-        Text(
+        FitText(
           _email,
           textAlign: TextAlign.center,
           style: text.bodyLarge?.copyWith(fontWeight: FontWeight.w600),

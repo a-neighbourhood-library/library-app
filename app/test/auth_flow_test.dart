@@ -253,6 +253,61 @@ void main() {
     expect(find.text('Привіт, Ольга!'), findsOneWidget);
   });
 
+  testWidgets('leaving personal data asks about an unsaved name', (
+    tester,
+  ) async {
+    final repository = FakeAuthRepository()..currentUser = signedInUser;
+    await pumpApp(tester, repository);
+    await openAccount(tester);
+    await tester.tap(find.text('Особисті дані'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Ольга');
+    await tester.pump();
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Вийти без збереження?'), findsOneWidget);
+    await tester.tap(find.text('Залишитися'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ольга'), findsOneWidget);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Не зберігати'));
+    await tester.pumpAndSettle();
+    expect(find.text('Привіт, Оля!'), findsOneWidget);
+    expect(repository.currentUser?.name, 'Оля');
+  });
+
+  testWidgets('personal data without changes closes at once', (tester) async {
+    final repository = FakeAuthRepository()..currentUser = signedInUser;
+    await pumpApp(tester, repository);
+    await openAccount(tester);
+    await tester.tap(find.text('Особисті дані'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Привіт, Оля!'), findsOneWidget);
+  });
+
+  testWidgets('code screen: the keyboard leaves room for the field', (
+    tester,
+  ) async {
+    await pumpApp(tester, FakeAuthRepository());
+    await requestCode(tester);
+    final scrolled = find.descendant(
+      of: find.byType(SingleChildScrollView),
+      matching: find.text('Продовжити'),
+    );
+    expect(scrolled, findsNothing);
+
+    // 336 logical pixels, as on a large iPhone.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 336 * 3);
+    await tester.pumpAndSettle();
+    expect(scrolled, findsOneWidget);
+    expect(find.text('Продовжити'), findsOneWidget);
+  });
+
   testWidgets('full account: library card', (tester) async {
     final repository = FakeAuthRepository()..currentUser = signedInUser;
     await pumpApp(tester, repository);
@@ -384,6 +439,103 @@ void main() {
 
     await confirmCode(tester);
     expect(find.text('Мої терміни'), findsOneWidget);
+  });
+
+  testWidgets('after a resend a wrong code points to the last email', (
+    tester,
+  ) async {
+    var now = DateTime(2027, 1, 2, 12);
+    await pumpApp(
+      tester,
+      FakeAuthRepository(onboarded: true),
+      now: () => now,
+    );
+    await requestCode(tester);
+    await tester.enterText(find.byType(TextField), '000000');
+    await tester.pumpAndSettle();
+    expect(find.text(AuthFailure.invalidCode.message), findsOneWidget);
+
+    now = now.add(const Duration(seconds: 61));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.ensureVisible(find.text('Надіслати новий код'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Надіслати новий код'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '000000');
+    await tester.pumpAndSettle();
+    expect(find.text(AuthFailure.wrongOrReplacedCode.message), findsOneWidget);
+  });
+
+  test('the sixth code is refused for 30 minutes', () async {
+    var now = DateTime(2027, 1, 2, 12);
+    final repository = FakeAuthRepository();
+    final container = ProviderContainer(
+      overrides: [
+        authRepositoryProvider.overrideWithValue(repository),
+        clockProvider.overrideWithValue(() => now),
+      ],
+    );
+    addTearDown(container.dispose);
+    final codes = container.read(pendingCodeProvider.notifier);
+    Future<void> request(String email) =>
+        codes.request(email, createAccount: true);
+
+    for (var i = 0; i < 5; i++) {
+      await request('a@b.ua');
+      now = now.add(const Duration(seconds: 61));
+    }
+    expect(repository.codesSent, 5);
+    await expectLater(
+      request('a@b.ua'),
+      throwsA(AuthFailure.codeLimitReached),
+    );
+    expect(repository.codesSent, 5);
+
+    // Another email has its own limit.
+    await request('other@b.ua');
+    expect(repository.codesSent, 6);
+
+    now = now.add(const Duration(minutes: 30));
+    await request('a@b.ua');
+    expect(repository.codesSent, 7);
+  });
+
+  testWidgets('the account fits a small phone with the largest text', (
+    tester,
+  ) async {
+    final repository = FakeAuthRepository()
+      ..currentUser = (
+        email: 'kristina.shevchenko@gmail.com',
+        name: 'Кристина',
+        libraryCard: '12345678901234567890',
+        onboarded: true,
+      );
+    await pumpApp(tester, repository);
+    tester.view.physicalSize = const Size(960, 2000);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    await openAccount(tester);
+
+    final expand = find.text('Розгорнути список');
+    await tester.scrollUntilVisible(
+      expand,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    // The last scroll step is only laid out with the next frame.
+    await tester.pumpAndSettle();
+    await tester.tap(expand);
+    await tester.pumpAndSettle();
+    // Near the top of the full list, so it is built before scrolling.
+    expect(find.text('Email'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Налаштування'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the right code is refused after ten minutes', (tester) async {

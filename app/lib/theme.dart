@@ -4,6 +4,9 @@ import 'package:material_ui/material_ui.dart';
 /// white button text passes WCAG AA contrast (4.5:1).
 abstract final class AppColors {
   static const green = Color(0xFF3B7F26);
+
+  /// For small text on [blush], where [green] has too little contrast.
+  static const greenOnBlush = Color(0xFF2F6B1D);
   static const teal = Color(0xFF2A6065);
   static const blush = Color(0xFFFBEDEC);
   static const medicine = Color(0xFFB3261E);
@@ -95,6 +98,8 @@ ThemeData buildAppTheme() {
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(textStyle: buttonText),
     ),
+    // The default tinted background lowers the contrast of green buttons.
+    dialogTheme: const DialogThemeData(backgroundColor: Colors.white),
     inputDecorationTheme: InputDecorationThemeData(
       border: border(AppColors.outline),
       enabledBorder: border(AppColors.outline),
